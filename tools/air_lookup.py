@@ -222,8 +222,15 @@ def weapon_cmd(query):
     # 所属カテゴリーの敵相性（上位5/下位3）とミッション評価分布を付ける
     system = w["系統"]
     world = w["世界"] if system == "メイン武器" else "共通"
-    emu = [r for r in load_csv("enemy_matchups.csv")
+    all_emu = load_csv("enemy_matchups.csv")
+    emu = [r for r in all_emu
            if r["系統"] == system and r["世界"] == world and r["カテゴリー"] == w["カテゴリー"]]
+    # 機体名義の相性データがある場合はそちらを優先する（例: ネグリング自走ミサイルXEM は
+    # 台帳ではネグリング枠に統合済みだが、相性は機体ごとに別評価になっている）
+    own = [r for r in all_emu
+           if r["系統"] == system and r["世界"] == world and r["カテゴリー"] == w["武器名"]]
+    if own:
+        emu = own
     emu_sorted = sorted(emu, key=lambda r: -RANK.get(r["評価"], 0))
     result["カテゴリー敵相性_上位"] = [
         {"敵名": r["敵名"], "評価": r["評価"]} for r in emu_sorted[:5]]

@@ -197,17 +197,7 @@ def main():
         ("ビークル", "共通", 6, 7, 8, 9),
         ("ビークル", "共通", 11, 12, 13, 14),
     ])
-    # 枠の統合（ユーザー指示 2026-12-05）: ネグリング自走ミサイルXEM はネグリング枠の
-    # 最上位機なので、武器台帳ではカテゴリーを「ネグリング」に統合する。
-    # 敵相性は機体ごとに評価が異なるため、相性側は XEM 名義の行をそのまま残す
-    # （ミッション評価は原表でもネグリング枠としてのみ存在する）。
-    neg_note = next((w["カテゴリー備考"] for w in weapons if w["カテゴリー"] == "ネグリング"), "")
-    for w in weapons:
-        if w["武器名"] == "ネグリング自走ミサイルXEM":
-            w["カテゴリー"] = "ネグリング"
-            w["カテゴリー備考"] = neg_note
-    write_csv(OUT / "weapons.csv", weapons,
-              ["系統", "世界", "カテゴリー", "Lv", "武器名", "評価", "評価原文", "備考", "カテゴリー備考"])
+    # weapons.csv の書き出しは、枠の統合（ミッション評価のパース後）まで遅らせる
 
     # 敵相性: 使用不可（原表の空白）を明示行として展開する
     matchups = []
@@ -228,8 +218,6 @@ def main():
                         "評価": "使用不可", "評価原文": "",
                     })
         matchups += rows
-    write_csv(OUT / "enemy_matchups.csv", matchups,
-              ["系統", "世界", "敵分類", "敵名", "カテゴリー", "評価", "評価原文"])
 
     # ミッション評価: 使用不可（原表の空白）を明示行として展開する
     ratings = []
@@ -258,6 +246,38 @@ def main():
                         "カテゴリー": cat, "評価": "使用不可", "評価原文": "",
                     })
         ratings += rows
+
+    # 枠の統合（ユーザー指示 2026-12-05、一般ルール）: 台帳で独立カテゴリーになっているが
+    # ミッション評価に列が無い武器は、同系統・同世界で「カテゴリー名の接頭辞になる親カテゴリー」が
+    # ミッション評価に存在する場合、その親カテゴリー（枠）に統合する。
+    # 例: ネグリング自走ミサイルXEM → ネグリング（枠の最上位機。敵相性は機体ごとに評価が
+    # 異なるため、相性側は XEM 名義の行をそのまま残す）。
+    # 親カテゴリーが無いもの（例: キャリバン）は統合先が無いので対象外。
+    rating_cats = {(system, world, cat)
+                   for _rows, _missions, cats, system, world in parsed for cat in cats}
+    cat_notes = {}
+    for w in weapons:
+        cat_notes.setdefault((w["系統"], w["世界"], w["カテゴリー"]), w["カテゴリー備考"])
+    weapon_cats = {(w["系統"], w["世界"], w["カテゴリー"]) for w in weapons}
+    merges = {}
+    for (s, wd, cat) in sorted(weapon_cats - rating_cats):
+        parents = [c for (s2, wd2, c) in rating_cats
+                   if s2 == s and wd2 == wd and c != cat and cat.startswith(c)]
+        if parents:
+            merges[(s, wd, cat)] = max(parents, key=len)
+    for w in weapons:
+        key = (w["系統"], w["世界"], w["カテゴリー"])
+        if key in merges:
+            parent = merges[key]
+            w["カテゴリー"] = parent
+            w["カテゴリー備考"] = cat_notes.get((key[0], key[1], parent), w["カテゴリー備考"])
+    for (s, wd, cat), parent in sorted(merges.items()):
+        print(f"枠の統合: {cat} → {parent}")
+
+    write_csv(OUT / "weapons.csv", weapons,
+              ["系統", "世界", "カテゴリー", "Lv", "武器名", "評価", "評価原文", "備考", "カテゴリー備考"])
+    write_csv(OUT / "enemy_matchups.csv", matchups,
+              ["系統", "世界", "敵分類", "敵名", "カテゴリー", "評価", "評価原文"])
     write_csv(OUT / "mission_ratings.csv", ratings,
               ["系統", "世界", "区分", "番号", "ミッション名", "想定レベル", "カテゴリー", "評価", "評価原文"])
 
@@ -315,7 +335,7 @@ def write_normalized_xlsx(out_dir, weapons, matchups, ratings):
         ["- 原表の空白セルは「使用不可」の意（ユーザー確認済み）。明示行として 評価=使用不可 で展開済み"],
         ["- ミッションのキーは区分＋番号（本編は番号、DLCは DLC1-01 形式）。名前の突合は番号で行う"],
         ["- ビークル「キャリバン」は原表の敵相性・ミッション評価に列自体がないため、個別武器シートにのみ存在する"],
-        ["- 「ネグリング自走ミサイルXEM」はネグリング枠の最上位機として、武器台帳ではカテゴリー「ネグリング」に統合（敵相性は機体ごとに異なるため XEM 名義の行を保持）"],
+        ["- 台帳で独立カテゴリーだがミッション評価に列が無い武器は、接頭辞になる親カテゴリー（枠）に統合（例: ネグリング自走ミサイルXEM→ネグリング。敵相性は機体ごとに異なるため名義の行を保持）"],
         ["再生成: python3 tools/convert_xlsx.py"],
     ]
     for row in notes:

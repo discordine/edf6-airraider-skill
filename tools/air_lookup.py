@@ -103,6 +103,14 @@ def mission_lookup(query: str, top: int = 5):
     return {"status": "candidates" if cands else "not_found", "results": cands}
 
 
+def rating_entry(r):
+    """評価エントリ。「評価原文」は「評価」と異なる場合だけ含める。"""
+    e = {"カテゴリー": r["カテゴリー"], "評価": r["評価"]}
+    if r["評価原文"] != r["評価"]:
+        e["評価原文"] = r["評価原文"]
+    return e
+
+
 def all_categories(rows, system, world):
     return sorted({r["カテゴリー"] for r in rows
                    if r["系統"] == system and r["世界"] == world})
@@ -125,13 +133,10 @@ def mission_ratings_for(mission, min_rating="B", top=5):
         # 使用不可は明示行（評価=使用不可）として収録されている
         ng = sorted(r["カテゴリー"] for r in rs if r["評価"] == "使用不可")
         if ng:
-            unusable[f"{system}({world})"] = ng
+            unusable[f"{system}({world})"] = {"件数": len(ng), "代表例": ng[:5]}
         rs = [r for r in rs if RANK.get(r["評価"], 0) >= RANK[min_rating]]
         rs.sort(key=lambda r: -RANK.get(r["評価"], 0))
-        out[f"{system}({world})"] = [
-            {"カテゴリー": r["カテゴリー"], "評価": r["評価"], "評価原文": r["評価原文"]}
-            for r in rs[:top]
-        ]
+        out[f"{system}({world})"] = [rating_entry(r) for r in rs[:top]]
     return {"想定レベル": levels, "評価上位": out, "使用不可カテゴリー": unusable,
             "評価データあり": sorted(f"{s}({w})" for (s, w), rs in groups.items()
                                      if any(r["評価"] != "使用不可" for r in rs))}
@@ -148,7 +153,7 @@ def mission_cmd(query, min_rating, top):
 
 
 # ---------------------------------------------------------------- enemy
-def enemy_cmd(query, min_rating):
+def enemy_cmd(query, min_rating, top=5):
     rows = load_csv("enemy_matchups.csv")
     enemies = sorted({r["敵名"] for r in rows})
     qn = norm(query)
@@ -176,10 +181,7 @@ def enemy_cmd(query, min_rating):
             unusable[f"{system}({world})"] = ng
         good = [r for r in rs if RANK.get(r["評価"], 0) >= RANK[min_rating]]
         good.sort(key=lambda r: -RANK.get(r["評価"], 0))
-        out[f"{system}({world})"] = [
-            {"カテゴリー": r["カテゴリー"], "評価": r["評価"], "評価原文": r["評価原文"]}
-            for r in good
-        ]
+        out[f"{system}({world})"] = [rating_entry(r) for r in good[:top]]
     return {"status": "exact", "敵名": name,
             "敵分類": sorted({r["敵分類"] for r in mine}),
             "相性上位": out, "使用不可カテゴリー": unusable,
@@ -206,10 +208,16 @@ def weapon_cmd(query):
             return {"status": "candidates" if cands else "not_found", "results": cands}
     if cat_exact and not exact:
         cat = cat_exact[0]["カテゴリー"]
+        note = next((r["カテゴリー備考"] for r in cat_exact if r.get("カテゴリー備考")), "")
+        members = sorted(cat_exact, key=lambda r: int(r["Lv"] or 0))
         return {"status": "exact", "種別": "カテゴリー", "カテゴリー": cat,
                 "系統": cat_exact[0]["系統"], "世界": cat_exact[0]["世界"],
-                "所属武器": sorted(cat_exact, key=lambda r: int(r["Lv"] or 0))}
-    w = exact[0]
+                "カテゴリー備考": note,
+                "所属武器": [{"武器名": r["武器名"], "Lv": r["Lv"], "評価": r["評価"]}
+                             for r in members]}
+    w = dict(exact[0])
+    if w.get("評価原文") == w.get("評価"):
+        w.pop("評価原文", None)
     result = {"status": "exact", "種別": "個別武器", "武器": w}
     # 所属カテゴリーの敵相性（上位5/下位3）とミッション評価分布を付ける
     system = w["系統"]
@@ -283,15 +291,15 @@ def main():
         sys.exit(1)
     kind, query = args[0], args[1]
     min_rating = "B"
-    top = 5
+    top = None
     if "--min" in args:
         min_rating = args[args.index("--min") + 1].upper()
     if "--top" in args:
         top = int(args[args.index("--top") + 1])
     if kind == "mission":
-        out = mission_cmd(query, min_rating, top)
+        out = mission_cmd(query, min_rating, top if top is not None else 3)
     elif kind == "enemy":
-        out = enemy_cmd(query, min_rating)
+        out = enemy_cmd(query, min_rating, top if top is not None else 5)
     elif kind == "weapon":
         out = weapon_cmd(query)
     elif kind == "pool":
@@ -299,7 +307,7 @@ def main():
     else:
         print(__doc__)
         sys.exit(1)
-    print(json.dumps(out, ensure_ascii=False, indent=1))
+    print(json.dumps(out, ensure_ascii=False))
 
 
 if __name__ == "__main__":

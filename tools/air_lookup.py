@@ -243,19 +243,36 @@ def pool_cmd(query):
         v = (d.get("INFERNO上限") or "").strip()
         return int(v) if v.isdigit() else None
 
-    final_max = max(v for v in (inf_hi(d) for d in drops) if v is not None)
-    if m["区分"] != "本編":
-        return {"status": "exact", "mission": m, "max_weapon_level": final_max,
-                "note": "DLCは本編最終ミッションまでの武器を全部持っている想定"}
-    if not (m["オフ番号"] or "").isdigit():
+    def row_key(d):
+        # 進行順キー: 本編=(0, オフ番号), DLC1=(1, 番号), DLC2=(2, 番号)
+        off = (d.get("オフ番号") or "").strip()
+        if off.isdigit():
+            return (0, int(off))
+        if off.startswith("DLC"):
+            pack, _, num = off.partition("-")
+            if num.isdigit():
+                return (int(pack[3:]), int(num))
+        return None
+
+    def target_key(m):
+        if m["区分"] == "本編":
+            off = (m.get("オフ番号") or "").strip()
+            return (0, int(off)) if off.isdigit() else None
+        on = (m.get("オン番号") or "").strip()  # 例: DLC2-36
+        pack, _, num = on.partition("-")
+        if pack.startswith("DLC") and num.isdigit():
+            return (int(pack[3:]), int(num))
+        return None
+
+    tkey = target_key(m)
+    if tkey is None:
         return {"status": "exact", "mission": m, "max_weapon_level": None,
                 "note": "オフライン版のないミッションのためドロップ表にデータなし"}
-    off = int(m["オフ番号"])
-    prev = [d for d in drops if int(d["オフ番号"]) < off]
+    prev = [d for d in drops if row_key(d) is not None and row_key(d) < tkey]
     maxlv = max((v for v in (inf_hi(d) for d in prev) if v is not None), default=0)
-    own = next((d for d in drops if int(d["オフ番号"]) == off), None)
+    own = next((d for d in drops if row_key(d) == tkey), None)
     return {"status": "exact", "mission": m, "max_weapon_level": maxlv,
-            "note": "対象ミッションより前のミッションのINFERNOドロップ上限の累積最大値",
+            "note": "対象ミッションより前のミッション（本編→DLC1→DLC2の順）のINFERNOドロップ上限の累積最大値",
             "mission_drop_inferno": {"下限": own["INFERNO下限"], "上限": own["INFERNO上限"]} if own else None}
 
 

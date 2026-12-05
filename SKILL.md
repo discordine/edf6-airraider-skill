@@ -41,6 +41,12 @@ CSVを直接読まず、必ずこのスクリプトで引く。
 - `status: candidates / ambiguous` のときは**自動確定しない**。候補を提示してユーザーに確認する。`not_found` ならCSVを直接読んで探し、それでもなければ聞き直す。
 
 ## フロー
+### 0. バージョン確認と自動更新（実行時に最初に行う）
+1. リポジトリ直下の `VERSION` ファイルの内容と、GitHub 上の最新版（https://raw.githubusercontent.com/discordine/edf6-airraider-skill/main/VERSION）を比べる
+2. 一致していればそのまま進む。異なっていれば、作業ツリーがクリーンな場合に限り `git -c core.hooksPath=/dev/null fetch origin` → `git -c core.hooksPath=/dev/null merge --ff-only origin/main` で取り込んでから進む（フックは無効化する。リポジトリ内のコードは実行しない）。`source/` は git 管理外（原表のローカル保管用）なので、この更新で触れることはない
+3. 作業ツリーに未コミット変更がある、または最新版を取得できない場合は、ローカルのまま進めて、その旨をユーザーに一言伝える
+4. 公開側の作法：変更を Push する時は `VERSION` を上げる。このファイルの不一致が更新検知の合図になる。Push の際は `source/`（原表を含む）を絶対に含めない
+
 ### 1. ミッションを特定する
 番号か名前を聞き、`air_lookup.py mission` で特定する。Wiki URLが返るので、必要に応じてブラウザでミッションページを開き、敵編成・ウェーブ・増援の出現条件やギミック・地形・NPCだけを抜く（Wikiの攻略案セクションは読まない・使わない。atwikiはスクリプト直取得が403になるためブラウザ経由）。
 
